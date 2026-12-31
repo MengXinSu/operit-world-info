@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "api_version": "2.0.1",
+  "toolpkg_id": "com.viya.world_info",
+  "version": "0.7.0",
+  "author": ["Viya"],
+  "main": "main.js",
+  "logo": "package_logo",
+  "resources": [
+    {
+      "key": "package_logo",
+      "path": "resources/logo.svg",
+      "mime": "image/svg+xml"
+    }
+  ],
+  "display_name": {
+    "zh": "世界信息",
+    "en": "World Info"
+  },
+  "description": {
+    "zh": "按天注入世界信息：日期、农历、场景（地点）、今日节日、倒计时、约定与当天提醒。同一天只注入一次，内容变了立刻补一条。AI 可通过 world_state 工具改场景、增删事件、设节日提醒。",
+    "en": "Inject world info once per day: date, lunar, scene (place), today's festival, countdown, appointments and day-of reminders. Injected once per day, re-sent as soon as anything changes. The world_state tool lets the AI change the scene, edit events and set festival reminders."
+  },
+  "enabled_by_default": false,
+  "subpackages": [
+    {
+      "id": "world_state",
+      "entry": "packages/world_state.js",
+      "enabled_by_default": true,
+      "display_name": {
+        "zh": "世界状态",
+        "en": "World State"
+      },
+      "description": {
+        "zh": "world_state 工具：view / set_scene / clear_scene / add_event / update_event / remove_event / set_festival_note / undo。",
+        "en": "world_state tool: view / set_scene / clear_scene / add_event / update_event / remove_event / set_festival_note / undo."
+      }
+    }
+  ]
+}
