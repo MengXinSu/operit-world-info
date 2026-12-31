@@ -19,6 +19,11 @@ function Screen(ctx) {
     error: "",
     notice: "",
     chatId: "",
+    chatTitle: "",
+    chats: [],
+    chatsLoaded: false,
+    chatPickFor: null,
+    chatPickOpen: false,
     settings: {},
     events: [],
     scene: null,
@@ -122,6 +127,7 @@ function Screen(ctx) {
     if (res.scenePresets !== undefined) p.scenePresets = res.scenePresets || [];
     if (res.today !== undefined) p.today = res.today || "";
     if (res.chatId !== undefined) p.chatId = res.chatId || "";
+    if (res.chatTitle !== undefined) p.chatTitle = res.chatTitle || "";
     if (res.preview !== undefined) p.preview = res.preview || "";
     if (res.log !== undefined) p.log = res.log || [];
     if (res.year) p.year = res.year;
@@ -324,6 +330,117 @@ function Screen(ctx) {
     return UI.Column({ fillMaxWidth: true, spacing: 5 }, [label(text), node]);
   }
 
+  /* ---------- 归属选择器：所有对话 / 当前对话 / 选别的对话 ---------- */
+
+  function chatNameOf(id) {
+    if (!id) return "";
+    var list = live.current.chats || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].title || "";
+    if (id === live.current.chatId) return live.current.chatTitle || "";
+    return "";
+  }
+
+  function scopeLabel(scope) {
+    if (scope === "global" || scope === "") return "所有对话";
+    var t = chatNameOf(scope);
+    return t || ("对话 " + String(scope).slice(0, 8));
+  }
+
+  function loadChats() {
+    if (live.current.chatsLoaded) return;
+    request("chats", {}).then(function (r) {
+      if (!alive.current) return;
+      if (r && r.ok) patch({ chats: r.chats || [], chatsLoaded: true });
+    }).catch(function () {});
+  }
+
+  function scopePicker(scope, onPick) {
+    var cur = live.current.chatId || "";
+    var isGlobal = scope === "global" || scope === "";
+    var isCur = !isGlobal && scope === cur;
+    var isOther = !isGlobal && !isCur;
+
+    var kids = [];
+    kids.push(UI.FlowRow({ fillMaxWidth: true, spacing: 6, runSpacing: 6 }, [
+      chip("当前对话", isCur, function () { onPick(cur || ""); }),
+      chip("所有对话", isGlobal, function () { onPick("global"); }),
+      chip(isOther ? scopeLabel(scope) : "指定对话", isOther, function () {
+        loadChats();
+        patch({ chatPickOpen: true, chatPickFor: "scope" });
+      })
+    ]));
+
+    kids.push(note("生效范围：" + scopeLabel(scope)));
+    return labeled("生效范围", UI.Column({ fillMaxWidth: true, spacing: 6 }, kids));
+  }
+
+  /* 选择对话弹窗：可滚动，最近的排最前 */
+  function chatPickerDialog() {
+    if (!st.chatPickOpen) return null;
+    var list = live.current.chats || [];
+    var cur = live.current.chatId || "";
+    var rows = [];
+
+    if (!live.current.chatsLoaded) {
+      rows.push(UI.Box({ fillMaxWidth: true, padding: 16 }, note("正在读取对话列表…")));
+    } else if (!list.length) {
+      rows.push(UI.Box({ fillMaxWidth: true, padding: 16 }, note("读不到对话列表（可能没有权限）")));
+    } else {
+      for (var i = 0; i < list.length; i++) {
+        (function (c) {
+          var isCur = c.id === cur;
+          var title = c.title || ("对话 " + String(c.id).slice(0, 8));
+          var sub = (isCur ? "当前对话" : "") + (c.messageCount ? (isCur ? " · " : "") + c.messageCount + " 条" : "");
+          rows.push(UI.Row({
+            fillMaxWidth: true,
+            spacing: 10,
+            verticalAlignment: "center",
+            padding: { horizontal: 14, vertical: 10 },
+            onClick: function () { applyChatPick(c.id); }
+          }, compact([
+            UI.Icon({
+              name: isCur ? "radio_button_checked" : "chat_bubble_outline",
+              tint: isCur ? colors.primary : colors.onSurfaceVariant,
+              size: 18
+            }),
+            UI.Column({ weight: 1, spacing: 1 }, compact([
+              UI.Text({ text: title, style: "bodyMedium", color: isCur ? colors.primary : colors.onSurface, maxLines: 1, overflow: "ellipsis" }),
+              sub ? note(sub) : null
+            ]))
+          ])));
+        })(list[i]);
+      }
+    }
+
+    return UI.Dialog({
+      onDismissRequest: function () { patch({ chatPickOpen: false }); },
+      properties: { dismissOnClickOutside: true, dismissOnBackPress: true, usePlatformDefaultWidth: false },
+      containerColor: colors.surfaceContainerHigh,
+      shape: { cornerRadius: 20 }
+    }, UI.Column({ modifier: M.padding(6), spacing: 0 }, [
+      UI.Row({ fillMaxWidth: true, spacing: 8, verticalAlignment: "center", padding: { horizontal: 12, vertical: 10 } }, [
+        UI.Text({ text: "选择对话", style: "titleMedium", color: colors.onSurface, weight: 1 }),
+        UI.IconButton({ name: "chatPickClose", icon: "close", onClick: function () { patch({ chatPickOpen: false }); }, shape: "circle" })
+      ]),
+      UI.ScrollArea({
+        key: "chat_pick_scroll",
+        modifier: M.fillMaxWidth().height(420),
+        thumbVisibility: true,
+        trackVisibility: true
+      }, UI.Column({ fillMaxWidth: true, spacing: 0 }, rows))
+    ]));
+  }
+
+  /* 选中某个对话 → 写回当前编辑中的 draft / addDraft */
+  function applyChatPick(chatId) {
+    patch({ chatPickOpen: false });
+    if (live.current.editingId && live.current.draft) {
+      patchDraft({ scope: chatId });
+    } else if (live.current.addDraft) {
+      patchAdd({ scope: chatId });
+    }
+  }
+
   /* ---------- 文案 ---------- */
 
   var KIND_LABEL = {
@@ -416,6 +533,8 @@ function Screen(ctx) {
         id: ev.id, title: ev.title, kind: ev.kind, date: ev.date || "",
         every: ev.every || 0,
         chance: ev.chance || 0,
+        scope: ev.chatId || "",
+        scopePick: false,
         scene_name: (ev.scene && ev.scene.name) || "",
         scene_desc: (ev.scene && ev.scene.desc) || "",
         from: (ev.window && ev.window.from) || "",
@@ -445,6 +564,7 @@ function Screen(ctx) {
     }
     payload.scene_name = d.scene_name || "";
     payload.scene_desc = d.scene_desc || "";
+    payload.chat_id = d.scope === "global" ? "" : (d.scope || live.current.chatId || "");
     send("update_event", payload, "已保存").then(function (r) {
       if (!r) return;
       patch({ editingId: "", draft: null });
@@ -457,7 +577,7 @@ function Screen(ctx) {
       addOpen: true,
       editingId: "",
       draft: null,
-      addDraft: { title: "", kind: "once", date: live.current.selDate || "", every: 1, chance: 30, scene_name: "", scene_desc: "", from: "", to: "", reminder: "" }
+      addDraft: { title: "", kind: "once", date: live.current.selDate || "", every: 1, chance: 30, scene_name: "", scene_desc: "", from: "", to: "", reminder: "", scope: live.current.chatId || "", scopePick: false }
     });
   }
 
@@ -522,6 +642,7 @@ function Screen(ctx) {
     }
     payload.scene_name = d.scene_name || "";
     payload.scene_desc = d.scene_desc || "";
+    payload.chat_id = d.scope === "global" ? "" : (d.scope || live.current.chatId || "");
     send("add_event", payload, "已添加").then(function (r) {
       if (!r) return;
       patch({ addOpen: false, addDraft: null });
@@ -701,7 +822,7 @@ function Screen(ctx) {
         lines.push(UI.Row({ fillMaxWidth: true, spacing: 8, verticalAlignment: "center" }, [
           UI.Column({ weight: 1, spacing: 3 }, compact([
             UI.Text({ text: ev.title, style: "titleSmall", color: colors.onSurface }),
-            note(repeatLabel(ev) + (windowLabel(ev) ? " · " + windowLabel(ev) : "")),
+            note(repeatLabel(ev) + (windowLabel(ev) ? " · " + windowLabel(ev) : "") + (ev.chatId ? " · 只这个对话" : " · 所有对话")),
             ev.reminder ? note(ev.reminder) : null
           ])),
           UI.IconButton({ name: "evEdit_" + ev.id, icon: "edit", onClick: function () {
@@ -738,6 +859,7 @@ function Screen(ctx) {
             field("wi_ev_scene_name_" + ev.id, d.scene_name || "", function (v) { patchDraft({ scene_name: v }); }, 1, "那天自动切到，例如 海边"),
             field("wi_ev_scene_desc_" + ev.id, d.scene_desc || "", function (v) { patchDraft({ scene_desc: v }); }, 1, "场景描述（可空）")
           ])));
+          lines.push(scopePicker(d.scope, function (v) { patchDraft({ scope: v }); }));
           lines.push(labeled("提醒什么", field("wi_ev_rm_" + ev.id, d.reminder || "", function (v) { patchDraft({ reminder: v }); }, 3, "当天原样进世界块")));
           lines.push(UI.Row({ fillMaxWidth: true, spacing: 8, horizontalArrangement: "end", verticalAlignment: "center" }, [
             textButton("取消", function () { patch({ editingId: "", draft: null }); }),
@@ -815,6 +937,9 @@ function Screen(ctx) {
       ])));
       formKids.push(note("填了就会在那天把场景自动换成这个，不用手动改。留空则不动场景。"));
 
+      formKids.push(scopePicker(a.scope, function (v) { patchAdd({ scope: v }); }));
+      formKids.push(note("默认只对当前对话生效；要所有对话都有就选「所有对话」。"));
+
       formKids.push(labeled("提醒什么", field("wi_add_rm", a.reminder || "", function (v) { patchAdd({ reminder: v }); }, 3, "当天原样进世界块")));
       formKids.push(UI.Row({ fillMaxWidth: true, spacing: 8, horizontalArrangement: "end", verticalAlignment: "center" }, [
         textButton("取消", function () { patch({ addOpen: false, addDraft: null }); }),
@@ -833,7 +958,7 @@ function Screen(ctx) {
     content.push(card([
       heading("public", "当前世界块"),
       UI.Text({ text: st.preview || "（空）", style: "bodyMedium", color: colors.onSurface }),
-      note("真正发给 AI 的样子 · 今天 " + (st.today || "-") + (st.chatId ? " · 对话 " + st.chatId.slice(0, 8) : "")),
+      note("真正发给 AI 的样子 · 今天 " + (st.today || "-") + (st.chatTitle ? " · " + st.chatTitle : (st.chatId ? " · 对话 " + st.chatId.slice(0, 8) : ""))),
       button("刷新", function () { void load(); })
     ]));
 
@@ -1026,11 +1151,14 @@ function Screen(ctx) {
     content.push(card(logKids));
   }
 
-  return UI.Box({ modifier: M.fillMaxSize().background(colors.surface) }, [
+  var dlg = chatPickerDialog();
+
+  return UI.Box({ modifier: M.fillMaxSize().background(colors.surface) }, compact([
     UI.ScrollArea({ key: "wi_scroll", modifier: M.fillMaxSize(), thumbVisibility: true },
       UI.Box({ contentAlignment: "topCenter", modifier: M.fillMaxWidth().padding(16, 16, 16, 24) },
-        UI.Column({ modifier: M.widthIn(0, 720).fillMaxWidth(), spacing: 16 }, compact(content))))
-  ]);
+        UI.Column({ modifier: M.widthIn(0, 720).fillMaxWidth(), spacing: 16 }, compact(content)))),
+    dlg
+  ]));
 }
 
 exports.default = Screen;

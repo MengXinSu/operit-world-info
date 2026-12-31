@@ -436,6 +436,69 @@ function findByText(tree, kind, text) {
   t("有导入配置按钮", !!findByText(tree, "TextButton", "导入配置"));
   t("模板卡有变量说明", expText.indexOf("{title} {date} {md} {days}") >= 0);
 
+  console.log("\n[UI] 归属回显 + 对话名");
+  const cells2 = ctx.__state.wi_state.cells;
+  // 找 12-25 的圣诞事件（chatId 应为空）
+  const cellXmas = cells2.find(c => c.date === "2026-12-25");
+  t("格子事件带 chatId 字段", !!cellXmas && cellXmas.events.some(e => e.chatId === ""), JSON.stringify(cellXmas && cellXmas.events.map(e => [e.title, e.chatId])));
+  // 塞一个 chatId 非空的事件，确认编辑时 scope 显示 chat
+  const scoped = { id: "zz1", title: "本对话约定", kind: "once", date: "2026-12-25", chatId: "c1", reminder: "" };
+  ctx.__state.wi_state.cells = cells2.map(c => c.date === "2026-12-25" ? Object.assign({}, c, { events: c.events.concat([scoped]) }) : c);
+  ctx.__state.wi_state.selDate = "2026-12-25";
+  tree = Screen(ctx);
+  const rowText = JSON.stringify(tree);
+  t("事件行显示「只这个对话」", rowText.indexOf("只这个对话") >= 0, rowText.length);
+  t("事件行显示「所有对话」", rowText.indexOf("所有对话") >= 0);
+  // 点编辑 → draft.scope 应为 chat
+  let editScoped = null;
+  walk(tree, function (n) {
+    if (!editScoped && n.kind === "IconButton" && n.props && n.props.name === "evEdit_zz1") editScoped = n;
+  });
+  t("找到 scoped 事件的编辑按钮", !!editScoped);
+  editScoped.props.onClick();
+  await new Promise(r => setTimeout(r, 20));
+  t("draft.scope = 该对话 id", ctx.__state.wi_state.draft && ctx.__state.wi_state.draft.scope === "c1", JSON.stringify(ctx.__state.wi_state.draft && ctx.__state.wi_state.draft.scope));
+  ctx.__state.wi_state.editingId = ""; ctx.__state.wi_state.draft = null;
+
+  console.log("\n[UI] 归属选择器（当前对话 / 所有对话 / 选别的对话）");
+  ctx.__state.wi_state.chatId = "c1";
+  ctx.__state.wi_state.chatTitle = "温泉旅行";
+  ctx.__state.wi_state.chats = [{ id: "c1", title: "温泉旅行" }, { id: "c9", title: "测试会话" }];
+  ctx.__state.wi_state.chatsLoaded = true;
+  ctx.__state.wi_state.chatPickFor = null;
+  ctx.__state.wi_state.sceneEdit = false;
+  ctx.__state.wi_state.addOpen = true;
+  ctx.__state.wi_state.addDraft = { title: "", kind: "once", date: "2026-12-25", every: 1, chance: 30, scene_name: "", scene_desc: "", from: "", to: "", reminder: "", scope: "c1" };
+  tree = Screen(ctx);
+  const spText = JSON.stringify(tree);
+  t("有『当前对话』chip", spText.indexOf("当前对话") >= 0);
+  t("有『所有对话』chip", spText.indexOf("所有对话") >= 0);
+  t("有『指定对话』chip", spText.indexOf("指定对话") >= 0);
+  t("显示生效范围：温泉旅行", spText.indexOf("生效范围：温泉旅行") >= 0);
+  // 点「指定对话」
+  let pickChip = null;
+  walk(tree, function (n) {
+    if (!pickChip && n.kind === "FilterChip" && n.props && n.props.label && n.props.label.props && n.props.label.props.text === "指定对话") pickChip = n;
+  });
+  t("找到指定对话 chip", !!pickChip);
+  pickChip.props.onClick();
+  await new Promise(r => setTimeout(r, 20));
+  t("chatPickOpen 打开", ctx.__state.wi_state.chatPickOpen === true);
+  tree = Screen(ctx);
+  const dlgText = JSON.stringify(tree);
+  t("弹出选择对话 Dialog", dlgText.indexOf("选择对话") >= 0);
+  t("列表有测试会话", dlgText.indexOf("测试会话") >= 0);
+  t("列表可滚动（ScrollArea 420）", dlgText.indexOf("chat_pick_scroll") >= 0);
+  // 点测试会话那一行
+  let pickRow = null;
+  walk(tree, function (n) {
+    if (!pickRow && n.kind === "Row" && n.props && typeof n.props.onClick === "function" && JSON.stringify(n.kids || []).indexOf("测试会话") >= 0) pickRow = n;
+  });
+  t("找到对话行", !!pickRow);
+  pickRow.props.onClick();
+  t("scope 切成 c9", ctx.__state.wi_state.addDraft.scope === "c9", ctx.__state.wi_state.addDraft.scope);
+  t("选完关弹窗", ctx.__state.wi_state.chatPickOpen === false);
+
   console.log("\n结果: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

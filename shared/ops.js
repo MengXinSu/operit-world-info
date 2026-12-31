@@ -98,6 +98,17 @@ function validWindow(win) {
   return { ok: true, from: from, to: to };
 }
 
+/* 事件归属默认值：
+   - chat_id === "" → 全局（所有对话都生效）
+   - chat_id 非空 → 只在该对话生效
+   - 没传 → 一律默认挂当前对话（每个会话的约定不同） */
+function resolveScope(chatIdInput, kind, currentChatId) {
+  if (chatIdInput !== undefined && chatIdInput !== null) {
+    return String(chatIdInput).trim();
+  }
+  return String(currentChatId || "");
+}
+
 function snapshotEvent(ev) {
   return {
     id: ev.id,
@@ -106,6 +117,7 @@ function snapshotEvent(ev) {
     date: ev.date,
     every: ev.every || 0,
     chance: ev.chance || 0,
+    chatId: ev.chatId || "",
     scene: ev.scene && ev.scene.name ? { name: ev.scene.name, desc: ev.scene.desc || "" } : null,
     window: ev.window && typeof ev.window === "object" ? { from: ev.window.from || "", to: ev.window.to || "" } : null,
     remindDays: ev.remindDays || 0,
@@ -308,6 +320,8 @@ async function doWorldState(chatId, p) {
       const sn = clean(p.scene_name, 60);
       if (sn) ev.scene = { name: sn, desc: clean(p.scene_desc, 200) };
     }
+    /* 归属：chat_id 传空 = 全局；传当前对话 = 只在这个对话生效；不传 = 看 kind 默认 */
+    ev.chatId = resolveScope(p.chat_id, kind, chatId);
     return await mutate("add_event", async function (world) {
       world.events.push(ev);
       return summarize(world, chatId, Date.now());
@@ -367,6 +381,7 @@ async function doWorldState(chatId, p) {
         if (sn) ev.scene = { name: sn, desc: clean(p.scene_desc, 200) };
         else delete ev.scene;
       }
+      if (p.chat_id !== undefined) ev.chatId = String(p.chat_id == null ? "" : p.chat_id).trim();
       if (p.enabled !== undefined) ev.enabled = p.enabled !== false;
       ev.updatedAt = Date.now();
       return summarize(world, chatId, Date.now());
@@ -522,7 +537,7 @@ async function saveSettings(chatId, patchInput) {
 }
 
 /* 某个月的日历格子数据（6 行 × 7 列，周日起） */
-function monthGrid(world, year, month) {
+function monthGrid(world, year, month, chatId) {
   const y = Number(year), m = Number(month);
   if (!Number.isInteger(y) || !Number.isInteger(m) || m < 1 || m > 12) {
     return { ok: false, error: "month 参数不对" };
@@ -541,7 +556,7 @@ function monthGrid(world, year, month) {
     const li = w.lunarInfo(date);
     let lunar = "";
     if (li) lunar = li.lunarDay === 1 ? ((li.isLeap ? "闰" : "") + li.lunarMonCN) : li.lunarDayCN;
-    const evs = w.eventsOnDate(world, date);
+    const evs = w.eventsOnDate(world, date, chatId);
     cells.push({
       date: date,
       day: +date.slice(8, 10),
@@ -553,6 +568,7 @@ function monthGrid(world, year, month) {
           id: e.id, title: e.title, kind: e.kind, date: e.date,
           every: e.every || 0,
           chance: e.chance || 0,
+          chatId: e.chatId || "",
           scene: e.scene && e.scene.name ? { name: e.scene.name, desc: e.scene.desc || "" } : null,
           window: e.window && typeof e.window === "object" ? e.window : null,
           reminder: e.reminder || ""

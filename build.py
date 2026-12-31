@@ -6,7 +6,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DIST = os.path.join(ROOT, "dist")
-VERSION = "0.7.0"
+VERSION = "0.9.1"
 ARTIFACT = os.path.join(DIST, "world-info-v%s.toolpkg" % VERSION)
 
 FILES = [

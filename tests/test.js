@@ -168,6 +168,21 @@ function resetFiles() { files.clear(); }
   const bodyDay = w.buildBody(worldS2, "c1", new Date(2027, 0, 5, 14, 0, 0).getTime());
   t("白天 14:00 还是家", bodyDay.indexOf("场景：家 · 客厅") >= 0, bodyDay);
 
+  console.log("\n[2.11] 事件归属（全局 / 按对话）");
+  const worldScope = {
+    scenes: { c1: { name: "家" }, c2: { name: "公司" } },
+    events: [
+      { id: "g1", title: "生日", kind: "solar", date: "12-31", enabled: true, chatId: "" },
+      { id: "s1", title: "一号去海边", kind: "once", date: "2026-12-31", enabled: true, chatId: "c1", scene: { name: "海边", desc: "" } }
+    ],
+    settings: w.defaultSettings()
+  };
+  const sb1 = w.buildBody(worldScope, "c1", new Date(2026, 11, 31, 10).getTime());
+  const sb2 = w.buildBody(worldScope, "c2", new Date(2026, 11, 31, 10).getTime());
+  t("全局事件两个对话都能看到", sb1.indexOf("生日") >= 0 && sb2.indexOf("生日") >= 0, sb1 + " || " + sb2);
+  t("c1 专属约定只在 c1", sb1.indexOf("一号去海边") >= 0 && sb2.indexOf("一号去海边") < 0, sb2);
+  t("c1 专属场景只切 c1", sb1.indexOf("场景：海边") >= 0 && sb2.indexOf("场景：公司") >= 0, sb2);
+
   console.log("\n[2.10] 每周/每月进倒计时 + 模板变量 + 过期事件");
   const evWed = { id: "w1", title: "周三例会", kind: "weekly", date: "3", remindDays: 7, enabled: true };
   const nw = w.nextTimeKindDate(evWed, "2026-12-31");
@@ -421,6 +436,20 @@ function resetFiles() { files.clear(); }
   t("import 非法 JSON 报错", imBad.ok === false, JSON.stringify(imBad).slice(0, 120));
   const imBad2 = await main.handleRequest({ action: "import", json: JSON.stringify({ foo: 1 }), chatId: "c1" });
   t("import 缺 events 报错", imBad2.ok === false, JSON.stringify(imBad2).slice(0, 120));
+
+  console.log("\n[12] 事件归属 chat_id");
+  const sc1 = await main.handleRequest({ action: "add_event", chatId: "c1", title: "c1 专属约定", kind: "once", date: "2027-06-01", by: "user" });
+  t("add_event 不传 chat_id：once 默认挂当前对话", sc1.ok === true && sc1.events.some(e => e.title === "c1 专属约定" && e.chatId === "c1"), JSON.stringify(sc1.events && sc1.events.map(e => [e.title, e.chatId])));
+  const sc2 = await main.handleRequest({ action: "add_event", chatId: "c1", title: "全局生日", kind: "solar", date: "07-07", chat_id: "", by: "user" });
+  t("chat_id 空 = 全局", sc2.ok === true && sc2.events.some(e => e.title === "全局生日" && e.chatId === ""), JSON.stringify(sc2.events && sc2.events.map(e => [e.title, e.chatId])));
+  const sc3 = await main.handleRequest({ action: "add_event", chatId: "c1", title: "solar 默认挂当前对话", kind: "solar", date: "08-08", by: "user" });
+  t("solar 不传 chat_id 也默认当前对话", sc3.ok === true && sc3.events.some(e => e.title === "solar 默认挂当前对话" && e.chatId === "c1"), JSON.stringify(sc3.events && sc3.events.map(e => [e.title, e.chatId])));
+  const sc4 = await main.handleRequest({ action: "add_event", chatId: "c1", title: "c2 的约定", kind: "once", date: "2027-06-02", chat_id: "c2", by: "user" });
+  t("chat_id 指定 c2", sc4.ok === true && sc4.events.some(e => e.title === "c2 的约定" && e.chatId === "c2"), JSON.stringify(sc4.events && sc4.events.map(e => [e.title, e.chatId])));
+  // 改归属
+  const target = (await w.readWorld()).events.find(e => e.title === "c2 的约定");
+  const sc5 = await main.handleRequest({ action: "update_event", chatId: "c1", id: target.id, chat_id: "" });
+  t("update_event 改 chat_id 成全局", sc5.ok === true && (await w.readWorld()).events.some(e => e.title === "c2 的约定" && e.chatId === ""), JSON.stringify((await w.readWorld()).events.find(e => e.title === "c2 的约定") && (await w.readWorld()).events.find(e => e.title === "c2 的约定").chatId));
 
   console.log("\n结果: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);

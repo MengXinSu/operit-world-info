@@ -3,7 +3,7 @@
 Operit2 ToolPkg 插件。按天给对话注入一份「世界块」：日期、农历、场景（地点）、今日、此刻、倒计时、约定与当天提醒。同一天只注入一次；内容一变立刻补一条。AI 用 `world_state` 工具改场景、增删事件、改设置。
 
 - 包 ID：`com.viya.world_info`
-- 版本：`0.7.0`，`api_version: 2.0.1`
+- 版本：`0.9.1`，`api_version: 2.0.1`
 - 入口：`main.js`（main 上下文，钩子 + IPC）+ `packages/world_state.js`（sandbox 上下文，1 个工具）
 - 共享：`shared/world.js`（状态、指纹、日期、渲染）+ `shared/ops.js`（工具与 IPC 共用的操作层）
 - 设置页：`ui/index.ui.js`（Compose DSL）
@@ -58,6 +58,7 @@ Operit2 ToolPkg 插件。按天给对话注入一份「世界块」：日期、�
 - `todayText`：当天「今日」行的短文案
 - `reminder`：当天整段提示语，原样进「提醒」行（最多 400 字）
 - `scene`：`{ name, desc }`——事件触发那天自动把场景切过去（优先于常驻场景）
+- `chatId`：归属。空 = 所有对话生效；对话 id = 只在该对话生效（不传时默认当前对话）
 - `every`（custom）、`chance`（random）
 - `enabled`、`by`（user / ai）
 
@@ -68,7 +69,7 @@ Operit2 ToolPkg 插件。按天给对话注入一份「世界块」：日期、�
 | `view` | — | 场景 + 事件（含 next / daysUntil）+ 当前世界块 |
 | `set_scene` / `clear_scene` | `name`、`desc` | 当前对话的场景 |
 | `save_scene_preset` / `use_scene_preset` / `remove_scene_preset` | `name`、`desc` | 场景预设（上限 40，同名视为更新） |
-| `add_event` | `title`、`kind`、`date`、`every`、`chance`、`window`/`from`/`to`、`remind_days`、`today_text`、`reminder`、`scene_name`、`scene_desc`、`enabled` | 校验日期 |
+| `add_event` | `title`、`kind`、`date`、`every`、`chance`、`window`/`from`/`to`、`remind_days`、`today_text`、`reminder`、`scene_name`、`scene_desc`、`chat_id`、`enabled` | 校验日期；不传 `chat_id` 默认当前对话 |
 | `update_event` | `id` + 任意字段 | 只改传入的 |
 | `remove_event` | `id` | 删除 |
 | `set_festival_note` | `festival`、`note` | 便捷入口：找/建 `kind=festival` 事件写 `reminder` |
@@ -84,7 +85,8 @@ Operit2 ToolPkg 插件。按天给对话注入一份「世界块」：日期、�
 - 顶部：**世界信息总开关**（常驻）
 - **月历** 6×7（周日起）：每格 = 公历数字 + 一行小字（事件名蓝 / 节气绿 / 农历）；今天实心圆，选中描边
 - 点日期 → 下方展开这天的面板：农历 / 节气、当天事件（改 ✎ / 删 🗑 图标）、「＋ 给这天加一条」表单
-- 表单：标题 → 频率 chip（9 种）→ 日期（按频率变）→ 时段 from/to → 切到场景 → 提醒什么
+- 表单：标题 → 频率 chip（9 种）→ 日期（按频率变）→ 时段 from/to → 切到场景 → 生效范围 → 提醒什么
+- 生效范围：当前对话 / 所有对话 / 指定对话（弹窗滚动选择，最近的排最前）
 - 场景卡片：预设胶囊（点一下切换）+ 右上 `+` 展开编辑区
 - 注入内容（8 个开关）、数量、模板（含草稿预览）、备份与迁移（导出 / 导入）、已过期、最近改动（撤销）
 
@@ -110,7 +112,7 @@ vendor/chinese-days.LICENSE
 resources/logo.svg
 tests/test.js        假宿主单测：node tests/test.js
 tests/ui-test.js     假 ctx 渲染设置页：node tests/ui-test.js
-build.py             打包到 dist/world-info-v0.7.0.toolpkg
+build.py             打包到 dist/world-info-v0.9.1.toolpkg
 ```
 
 ## 测试

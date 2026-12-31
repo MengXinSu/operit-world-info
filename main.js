@@ -151,6 +151,49 @@ async function onInputMenuToggle(input) {
 
 /* ---------------- 设置页 IPC ---------------- */
 
+/* 用 Tools.Chat 拿对话标题（拿不到就退回 id 前 8 位） */
+async function chatTitleOf(id) {
+  if (!id) return "";
+  try {
+    if (typeof Tools !== "undefined" && Tools && Tools.Chat && typeof Tools.Chat.listChats === "function") {
+      const res = await Tools.Chat.listChats({ chat_ids: [String(id)], limit: 1 });
+      const list = (res && res.chats) || [];
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] && String(list[i].id) === String(id)) return String(list[i].title || "");
+      }
+    }
+  } catch (_) {}
+  return "";
+}
+
+/* 列出对话（给设置页选归属用）：id + title + 更新时间 + 消息数，按最近使用排序 */
+async function listChatsForUi() {
+  const out = [];
+  try {
+    if (typeof Tools !== "undefined" && Tools && Tools.Chat && typeof Tools.Chat.listChats === "function") {
+      const res = await Tools.Chat.listChats({ limit: 200, sort_by: "updatedAt", sort_order: "desc" });
+      const list = (res && res.chats) || [];
+      const cur = currentChatId();
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (!c || !c.id) continue;
+        out.push({
+          id: String(c.id),
+          title: String(c.title || ""),
+          updatedAt: String(c.updatedAt || ""),
+          messageCount: Number(c.messageCount) || 0,
+          isCurrent: cur ? String(c.id) === cur : !!c.isCurrent
+        });
+      }
+    }
+  } catch (_) {}
+  out.sort(function (a, b) {
+    if (a.updatedAt !== b.updatedAt) return a.updatedAt < b.updatedAt ? 1 : -1;
+    return 0;
+  });
+  return out;
+}
+
 async function handleRequest(req) {
   const r = req && typeof req === "object" ? req : {};
   const action = String(r.action || "");
@@ -161,18 +204,20 @@ async function handleRequest(req) {
     const rt = await w.readRuntime();
     const sum = ops.summarize(world, chatId, Date.now());
     const now = new Date();
+    const chatTitle = await chatTitleOf(chatId);
     return Object.assign(sum, {
       preview: sum.world,
       log: rt.log || [],
       settings: world.settings,
       year: now.getFullYear(),
-      month: now.getMonth() + 1
+      month: now.getMonth() + 1,
+      chatTitle: chatTitle
     });
   }
 
   if (action === "month") {
     const world = await w.readWorld();
-    const g = ops.monthGrid(world, r.year, r.month);
+    const g = ops.monthGrid(world, r.year, r.month, chatId);
     if (!g.ok) return g;
     return Object.assign(g, { today: w.fmtDate(new Date()) });
   }
@@ -190,6 +235,10 @@ async function handleRequest(req) {
 
   if (action === "export") {
     return await ops.exportWorld();
+  }
+
+  if (action === "chats") {
+    return { ok: true, chats: await listChatsForUi() };
   }
 
   if (action === "import") {

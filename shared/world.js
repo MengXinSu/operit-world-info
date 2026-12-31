@@ -345,12 +345,20 @@ function eventActiveNow(ev, today, nowMin) {
   return inWindow(ev, nowMin);
 }
 
+/* 事件归属：chatId 为空 = 全局（所有对话都生效）；有值 = 只在该对话生效 */
+function eventInScope(ev, chatId) {
+  if (!ev) return false;
+  if (!ev.chatId) return true;
+  return String(ev.chatId) === String(chatId || "");
+}
+
 /* 今天该用哪个场景：事件里带 scene 的、且此刻生效的，第一条优先 */
 function sceneOverride(world, chatId, today, nowMin) {
   const evs = (world && world.events) || [];
   for (let i = 0; i < evs.length; i++) {
     const ev = evs[i];
     if (!ev || ev.enabled === false) continue;
+    if (!eventInScope(ev, chatId)) continue;
     if (!ev.scene || !ev.scene.name) continue;
     if (!eventTriggersToday(ev, today)) continue;
     if (!inWindow(ev, nowMin)) continue;
@@ -548,13 +556,14 @@ async function writeRuntime(rt) {
 
 /* ---------------- 渲染 ---------------- */
 
-/* 某一天命中的所有事件（含时段型） */
-function eventsOnDate(world, date) {
+/* 某一天命中的所有事件（含时段型）；chatId 给了就只算该对话的（+全局） */
+function eventsOnDate(world, date, chatId) {
   const out = [];
   const evs = (world && world.events) || [];
   for (let i = 0; i < evs.length; i++) {
     const ev = evs[i];
     if (!ev || ev.enabled === false) continue;
+    if (chatId !== undefined && !eventInScope(ev, chatId)) continue;
     const kind = String(ev.kind || "");
     if (isTimeKind(kind) || kind === "random") {
       if (eventTriggersToday(ev, date)) out.push(ev);
@@ -615,6 +624,7 @@ function buildBody(world, chatId, nowMs) {
     for (let i = 0; i < evs.length; i++) {
       const ev = evs[i];
       if (!ev || ev.enabled === false) continue;
+      if (!eventInScope(ev, chatId)) continue;
       if (eventNextDate(ev, today) !== today) continue;
       if (ev.kind === "once" && !ev.todayText) continue;
       if (ev.kind === "festival") { todays.push(ev.title); continue; }
@@ -638,6 +648,7 @@ function buildBody(world, chatId, nowMs) {
     for (let i = 0; i < evs.length; i++) {
       const ev = evs[i];
       if (!ev || ev.enabled === false) continue;
+      if (!eventInScope(ev, chatId)) continue;
       if (ev.kind === "once") continue;
       const kind = String(ev.kind || "");
       let d = "";
@@ -679,6 +690,7 @@ function buildBody(world, chatId, nowMs) {
     for (let i = 0; i < evs.length; i++) {
       const ev = evs[i];
       if (!ev || ev.enabled === false) continue;
+      if (!eventInScope(ev, chatId)) continue;
       const kind = String(ev.kind || "");
       if (!isTimeKind(kind) && kind !== "random") continue;
       if (!eventActiveNow(ev, today, nowMin)) continue;
@@ -697,6 +709,7 @@ function buildBody(world, chatId, nowMs) {
     for (let i = 0; i < evs.length; i++) {
       const ev = evs[i];
       if (!ev || ev.enabled === false || ev.kind !== "once") continue;
+      if (!eventInScope(ev, chatId)) continue;
       const d = eventNextDate(ev, today);
       if (!d) continue;
       const du = diffDays(today, d);
@@ -717,6 +730,7 @@ function buildBody(world, chatId, nowMs) {
     for (let i = 0; i < evs.length; i++) {
       const ev = evs[i];
       if (!ev || ev.enabled === false) continue;
+      if (!eventInScope(ev, chatId)) continue;
       if (!ev.reminder) continue;
       if (!eventTriggersToday(ev, today)) continue;
       const text = fillVars(String(ev.reminder), ev, today);
@@ -866,6 +880,7 @@ module.exports = {
   repeatHitsToday: repeatHitsToday,
   inWindow: inWindow,
   eventActiveNow: eventActiveNow,
+  eventInScope: eventInScope,
   randomHits: randomHits,
   eventTriggersToday: eventTriggersToday,
   sceneOverride: sceneOverride,
